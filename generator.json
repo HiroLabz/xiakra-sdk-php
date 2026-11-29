@@ -1,0 +1,12 @@
+{
+  "invokerPackage": "HiroAi",
+  "apiPackage": "Api",
+  "modelPackage": "Model",
+  "composerPackageName": "hirolabz/xiakra-sdk",
+  "artifactVersion": "0.1.0",
+  "hideGenerationTimestamp": true,
+  "disallowAdditionalPropertiesIfNotPresent": false,
+  "variableNamingConvention": "snake_case",
+  "gitUserId": "HiroLabz",
+  "gitRepoId": "xiakra-sdk-php"
+}

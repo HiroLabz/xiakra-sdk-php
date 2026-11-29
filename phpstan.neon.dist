@@ -1,0 +1,9 @@
+# The hand-written layer at level 8. Generated code (src/Api, src/Model, src/*.php) is not
+# analysed, only scanned for its types. The tests run at level 6: phpstan-tests.neon.dist.
+parameters:
+    level: 8
+    paths:
+        - src/Hiro
+    scanDirectories:
+        - src
+    treatPhpDocTypesAsCertain: false

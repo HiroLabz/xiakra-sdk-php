@@ -1,0 +1,4 @@
+vendor/
+.generator-cache/
+.phpunit.cache/
+composer.lock
