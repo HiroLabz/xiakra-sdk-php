@@ -38,17 +38,11 @@ composer update hirolabz/xiakra-sdk
 | `HIRO_PRODUCT` | Product slug, sent as `product` in run bodies | `hiro-console` |
 
 ```php
-use HiroAi\Api\AgentsApi;
 use HiroAi\Hiro\Config;
 use HiroAi\Hiro\HiroClient;
 
 $client = HiroClient::fromEnv();
 // or: new HiroClient(new Config(apiKey: $key, baseUrl: 'https://api.example.com', timeout: 30.0));
-
-$agents = $client->api(AgentsApi::class);        // any generated API class
-foreach ($agents->listAgentsV1AgentsGet() as $agent) {
-    echo $agent->getName(), "\n";
-}
 ```
 
 `Config` options: `apiKey`, `baseUrl`, `product`, `timeout` (seconds, default 60),
@@ -61,22 +55,42 @@ The key is readable with `$config->apiKey()` and nowhere else: `var_dump`, `prin
 xiakra-sdk-php/0.1.0 php/<version>`, `X-Hiro-Lang: php`, `X-Hiro-Package-Version` and
 `X-Hiro-Runtime`.
 
-### Timeouts and cancellation per call
-
-Generated methods take no options argument, so per-call knobs go on a derived client:
+## Agent facade
 
 ```php
-use HiroAi\Hiro\Cancellation;
+$agent = $client->agent('3f1a6c22-0f4e-4b5a-9c3d-2e6f8a1b4c5d');   // an id, never a slug
+$result = $agent->run('Summarise my week', ['user' => 'end-user-42', 'conversation' => $conversationId]);
+$output = $agent->ask('Summarise my week');                       // output, or null when paused
+$agent->resume($result['conversation_id'], $result['thread_id'], 'the second file');
 
-$cancel = new Cancellation();
-$client->withOptions(timeout: 5.0, cancellation: $cancel)
-    ->api(AgentsApi::class)
-    ->getAgentV1AgentsAgentIdGet($id);
+$stream = $agent->stream('Write the report');
+foreach ($stream as $frame) {                // status, token, tool, result, done ...
+    if ($tooLong) { $stream->stop(); }       // POST /v1/agent/stream/{run_id}/stop, keeps reading
+}
+$stream->result();                           // the result frame (status "stopped" after a stop)
+$agent->stopStream($runId);
 ```
 
-`raw()` and the agent facade take `timeout` and `cancellation` in their options array; streams
-take a `StreamOptions`. A stream's timeout is **idle** (the gap between frames, keep-alive
-comments included), never total.
+Request bodies mirror TypeScript `agent.ts` (`agent_id`, `product`, `message`, `principal`,
+`conversation_id`, `session_id`, `new_conversation`, `store`, `module`, `output_schema` /
+`output_schema_inline`, `capabilities`, `knowledge`, `model`, `temperature`, `system_prompt`,
+`attachments`), and every facade request carries `X-Hiro-Agent-Id`.
+`$client->isolatedAgent($id)` refuses a run without `user` before sending it.
+
+## Calling any operation
+
+Every generated API class comes from `$client->api()`, which wires it to the SDK transport (auth, headers, retries, typed errors):
+
+```php
+use HiroAi\Api\AgentsApi;
+
+$agents = $client->api(AgentsApi::class);        // any generated API class
+foreach ($agents->listAgentsV1AgentsGet() as $agent) {
+    echo $agent->getName(), "\n";
+}
+```
+
+Method names keep the server's operation ids. A PATCH body sends only the fields you set; an explicit `0`, `false` or `null` is still sent.
 
 ## Streaming
 
@@ -135,11 +149,16 @@ foreach ($client->streams()->streamAgentSignals($agentId) as $signal) {
 ```
 
 Envelope fields: `type`, `knownType`, `seq`, `id`, `occurredAt`, `livemode`, `agentId`, `runId`,
-`rootRunId`, `conversationId`, `incidentId`, `data`, `rawData`, `raw`. The buffered
-`ChatCompletionResponse::getXHiro()` carries `status`, `interrupt`, `conversation_id`,
+`rootRunId`, `conversationId`, `incidentId`, `data`, `rawData`, `raw`.
+
+## Chat completions
+
+The buffered `ChatCompletionResponse::getXHiro()` carries `status`, `interrupt`, `conversation_id`,
 `thread_id` and `cache`; the streamed `ChatCompletionChunk` has `id`, `object`, `created`,
 `model`, `choices` (`delta.role`, `delta.content`, `finishReason`), `error` (`code`, `message`,
 `type`) and `xHiro` (`event`, `status`, `interrupt`, `toInterrupt()`, `cache`, ids).
+
+Stream a chat with `$client->streams()->chatCompletions($request, $agentId)` (see Streaming).
 
 ## Errors
 
@@ -181,37 +200,22 @@ Same rules as the TypeScript SDK's `http.ts`:
 - Streams are never retried; a caller's key is forwarded on `POST /v1/agent/stream` and
   `/v1/chat/completions`.
 
-## Agent facade
+## Timeouts and cancellation
+
+Generated methods take no options argument, so per-call knobs go on a derived client:
 
 ```php
-$agent = $client->agent('3f1a6c22-0f4e-4b5a-9c3d-2e6f8a1b4c5d');   // an id, never a slug
-$result = $agent->run('Summarise my week', ['user' => 'end-user-42', 'conversation' => $conversationId]);
-$output = $agent->ask('Summarise my week');                       // output, or null when paused
-$agent->resume($result['conversation_id'], $result['thread_id'], 'the second file');
+use HiroAi\Hiro\Cancellation;
 
-$stream = $agent->stream('Write the report');
-foreach ($stream as $frame) {                // status, token, tool, result, done ...
-    if ($tooLong) { $stream->stop(); }       // POST /v1/agent/stream/{run_id}/stop, keeps reading
-}
-$stream->result();                           // the result frame (status "stopped" after a stop)
-$agent->stopStream($runId);
+$cancel = new Cancellation();
+$client->withOptions(timeout: 5.0, cancellation: $cancel)
+    ->api(AgentsApi::class)
+    ->getAgentV1AgentsAgentIdGet($id);
 ```
 
-Request bodies mirror TypeScript `agent.ts` (`agent_id`, `product`, `message`, `principal`,
-`conversation_id`, `session_id`, `new_conversation`, `store`, `module`, `output_schema` /
-`output_schema_inline`, `capabilities`, `knowledge`, `model`, `temperature`, `system_prompt`,
-`attachments`), and every facade request carries `X-Hiro-Agent-Id`.
-`$client->isolatedAgent($id)` refuses a run without `user` before sending it.
-
-## Raw
-
-```php
-$client->raw()->get('/v1/agents?status=active');
-$client->raw()->post('/v1/some/new/route', ['field' => 1], ['timeout' => 10.0]);
-```
-
-`get`, `post`, `patch`, `put`, `delete` (and `send()` for the response object) go through the
-same auth, retry, idempotency and error pipeline.
+`raw()` and the agent facade take `timeout` and `cancellation` in their options array; streams
+take a `StreamOptions`. A stream's timeout is **idle** (the gap between frames, keep-alive
+comments included), never total.
 
 ## Webhooks
 
@@ -232,6 +236,16 @@ The signature is `sha256=` + hex HMAC-SHA256 of `<timestamp>.<raw body>`, compar
 mismatch throws `SignatureVerificationError`; answer it with a 400.
 `Webhooks::constructEventFromHeaders($payload, $headers, $secret)` reads the two headers from
 a header map.
+
+## Raw escape hatch
+
+```php
+$client->raw()->get('/v1/agents?status=active');
+$client->raw()->post('/v1/some/new/route', ['field' => 1], ['timeout' => 10.0]);
+```
+
+`get`, `post`, `patch`, `put`, `delete` (and `send()` for the response object) go through the
+same auth, retry, idempotency and error pipeline.
 
 ## Coverage and tests
 
@@ -289,3 +303,7 @@ spec, see `.claude/skills/update-sdk/SKILL.md` and `AGENTS.md`.
   `stopStream`); the TypeScript resource collections, chat controls and developer tooling are
   reached through the generated APIs instead.
 - `Config` cannot be cloned or serialized (it would lose or leak the key); build a new one.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

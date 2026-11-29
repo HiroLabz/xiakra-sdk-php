@@ -2,7 +2,7 @@
 
 Composer package `hirolabz/xiakra-sdk`, PHP namespace `HiroAi` (kept from the generator config
 shared with the other SDKs). Repository: https://github.com/HiroLabz/xiakra-sdk-php. The parity
-contract is `../_sdk-parity/PARITY.md`; the C# and TypeScript SDKs are the reference.
+contract is `PARITY.md`; the C# and TypeScript SDKs are the reference.
 
 ## Layout
 
